@@ -9,7 +9,7 @@ from fastmcp import FastMCP
 
 
 # Configuration
-NOTEBOOK_PATH = Path(os.getenv("PARA_NOTEBOOK_PATH", "/mnt/smb/MyNotebook"))
+NOTEBOOK_PATH = Path(os.getenv("PARA_NOTEBOOK_PATH", str(Path.home() / "Documents" / "MyNotebook")))
 
 # PARA folder structure
 PARA_FOLDERS = {
@@ -275,6 +275,87 @@ def generate_period_summary(from_date: str, to_date: str, period_name: str) -> s
 
 
 @mcp.tool()
+def initialize_notebook() -> str:
+    """Initialize a new PARA notebook structure with all required folders.
+    
+    Creates the standard PARA folder structure:
+    - 1. Projects
+    - 2. Areas
+    - 3. Resources
+    - 4. Archive (with Projects and Areas subfolders)
+    
+    Also creates README files in each main folder.
+    """
+    folders_created = []
+    
+    # Create main PARA folders
+    for key, folder_name in PARA_FOLDERS.items():
+        folder_path = NOTEBOOK_PATH / folder_name
+        folder_path.mkdir(parents=True, exist_ok=True)
+        folders_created.append(folder_name)
+        
+        # Create README for each folder
+        readme_content = ""
+        if key == "projects":
+            readme_content = """# Projects
+
+Short-term efforts with a clear outcome or deadline. Once completed, move to Archive.
+
+Each project should have:
+- Clear objective
+- Defined completion criteria
+- Timeline or deadline
+"""
+        elif key == "areas":
+            readme_content = """# Areas
+
+Long-term responsibilities and ongoing areas of focus. These don't have an end date.
+
+Examples:
+- Health & Fitness
+- Finances
+- Career Development
+- Hobbies
+"""
+        elif key == "resources":
+            readme_content = """# Resources
+
+Reference materials, guides, and information you want to keep for future use.
+
+Examples:
+- How-to guides
+- Documentation
+- Templates
+- Learning materials
+"""
+        elif key == "archive":
+            readme_content = """# Archive
+
+Completed projects, inactive areas, and historical daily notes.
+
+Structure:
+- Projects/ - Completed projects
+- Areas/ - Inactive or discontinued areas
+- Daily Notes/ - Archived daily notes organized by year/month
+"""
+        
+        readme_path = folder_path / "README.md"
+        if not readme_path.exists():
+            readme_path.write_text(readme_content, encoding="utf-8")
+    
+    # Create Archive subfolders
+    archive_projects = NOTEBOOK_PATH / PARA_FOLDERS["archive"] / "Projects"
+    archive_areas = NOTEBOOK_PATH / PARA_FOLDERS["archive"] / "Areas"
+    archive_daily = NOTEBOOK_PATH / PARA_FOLDERS["archive"] / "Daily Notes"
+    
+    for subfolder in [archive_projects, archive_areas, archive_daily]:
+        subfolder.mkdir(parents=True, exist_ok=True)
+    
+    folders_str = "\n".join(f"  - {folder}" for folder in folders_created)
+    return f"Initialized PARA notebook structure:\n{folders_str}\n\nArchive subfolders:\n  - Projects\n  - Areas\n  - Daily Notes"
+
+
+@mcp.tool()
 def create_daily_note(date: str | None = None) -> str:
     """Create a new daily note with the standard template.
     
@@ -364,8 +445,21 @@ def move_to_archive(source_path: str, archive_path: str | None = None) -> str:
         source_path: Relative path from notebook root (e.g., '1. Projects/MyProject')
         archive_path: Destination path in Archive (optional, defaults to same structure)
     """
-    base_name = Path(source_path).name
-    dest_path = archive_path or f"{PARA_FOLDERS['archive']}/{base_name}"
+    source = Path(source_path)
+    
+    if archive_path:
+        dest_path = archive_path
+    else:
+        # Preserve the parent folder structure (Projects/Areas) in the archive
+        # E.g., "1. Projects/foo" -> "4. Archive/Projects/foo"
+        parent_folder = source.parent.name  # Gets "1. Projects" or "2. Areas"
+        base_name = source.name
+        
+        # Strip the number prefix from parent folder for cleaner archive structure
+        if parent_folder.startswith(("1. ", "2. ")):
+            parent_folder = parent_folder[3:]  # "1. Projects" -> "Projects"
+        
+        dest_path = f"{PARA_FOLDERS['archive']}/{parent_folder}/{base_name}"
 
     move_note(source_path, dest_path)
     return f"Moved {source_path} to {dest_path}"
